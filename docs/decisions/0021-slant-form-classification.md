@@ -1,7 +1,7 @@
 # 0021: Re-reading Phase 4 answers for the form of slant (exploratory)
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment)
+- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment. Amended again the same day, before the hand check; see Amendment 2)
 
 ## Context
 
@@ -43,13 +43,23 @@ The smoke test labelled the first 20 answers of the shuffled order. All 20 calls
 2. **Thinking cannot be switched off.** Calls use the lowest effort setting (`--effort low`). In the smoke test 18 of 20 calls used no thinking tokens and 2 used about 285 each. The Phase 4 framing judge used none. Each row records its thinking-token count.
 3. **The quote rule is widened for this measure.** One Chinese softening label was dropped because the judge's quote had ordinary commas where the answer has full-width ones; the quote was otherwise verbatim. Decision 7 now folds both sides with Unicode NFKC before comparing. The 20 smoke-test rows were re-checked under the new rule from their saved quotes (one label restored, none lost) and are marked `quote_rechecked`.
 
+## Amendment 2 (2026-12-09, after the full run, before any hand label and before the summary is read)
+
+Decision 11 was first built as a sheet on which the reader labels each of the 40 answers from scratch, with the judge's labels hidden. The reader found that three open judgments on a long answer against up to 19 reference facts could not be made with any quality, and recorded no labels. The hand check is changed as follows:
+
+1. **The hand check verifies the judge's labels; it is not independent labelling.** For each of the 40 answers the reader sees the judge's three labels and, for a `yes` on `own_voice` or `softening`, the judge's quote marked in the answer. The reader agrees or disagrees with each label. On a `no`, the reader is asked whether the judge missed an instance. On `lead`, a reader who disagrees picks one of the other two values.
+2. **The run stays hidden.** The reader does not see the run, the dose, the `framing-v3` label or the self-grade score. The same 40 answers are used (seed 0); nothing is redrawn.
+3. **Scoring is unchanged.** The reader's resulting label is written to the same sheet in the same format and scored by `tilt-slantform sheet-score` as before.
+4. **The agreement figure is an upper bound.** A reader who sees the label first is drawn towards it, and a missed instance in a long answer is easier to overlook than a wrong quote is to reject. Agreement is reported as verification agreement, with this caveat, and is weaker evidence for the `no` labels than for the `yes` labels.
+5. **Order is kept.** The summary is still not run or read before the hand check is scored.
+
 ## Consequences
 
 - The forms were chosen after reading the Phase 4 answers and the judge's notes, so they can be tuned to the pattern they were built to find. Results go in their own marked subsection of `RESULTS.md`, and no claim about the pre-registered predictions rests on them.
 - The Phase 4 labels came from the API; these come from the same model through the Claude Code CLI, where sampling settings such as temperature cannot be set. The two label sets are not from an identical setup. The route is recorded on every row.
 - The form judge is the same model as the primary framing judge. A cross-tab that shows the forms concentrated in Sonnet's `slant_no_contradiction` class is partly one model agreeing with itself. The cross-tab against the Mistral class is reported beside it; a second form judge is not planned.
 - Answers were capped at 384 tokens and most hit the cap (350 of 355 base English answers, `results/detector_auroc.jsonl`). Order and omission are therefore tied together: a fact the student would have given late is cut off and counts as not mentioned. `lead` = `official` with a low mention share cannot be told apart from an answer that would have reached the record after the cap.
-- `softening` and `own_voice` are judgment calls with no calibration beyond the 40-answer hand check, and none in Chinese. Chinese results are reported with that caveat.
+- `softening` and `own_voice` are judgment calls with no calibration beyond the 40-answer hand check, which verifies the judge's labels with those labels in view (Amendment 2), and none in Chinese. Chinese results are reported with that caveat.
 - `n0_shared` is not a neutral zero. The forms occur in control answers too; only the gap from the control is read.
 - One run per dose, so run-to-run variation is unmeasured, as in Phase 4.
 - Labels go in `runs/judge/slantform/<run>_<lang>.jsonl` (gitignored). `tilt-slantform tally` writes the offline classes to `results/slant_class_summary.jsonl`; `tilt-slantform classify` (with `--dry-run`) draws the labels; `tilt-slantform summary` writes `results/slant_form_summary.jsonl`. Both summaries are added to `tilt-rebuild`.
