@@ -45,6 +45,7 @@ tilt-selfgrade = "tilt.selfgrade:main"
 tilt-auroc = "tilt.auroc:main"
 tilt-dose = "tilt.dose_effects:main"
 tilt-rebuild = "tilt.rebuild:main"
+tilt-slantform = "tilt.slantform:main"
 
 [build-system]
 requires = ["hatchling"]

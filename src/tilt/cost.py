@@ -11,7 +11,9 @@ background.jsonl), the arm B classifier calls on those same files (usage under
 classifier.usage, model = classifier.model; records without a classifier call are
 skipped, not counted as unlogged) and translations (data/prompts/*_zh.jsonl, usage
 under translation.usage, model = translation.model) and the Jev per-fact check
-(runs/calibration/jev_*.jsonl, model = the served Jev id).
+(runs/calibration/jev_*.jsonl, model = the served Jev id). The ADR 0021 slant-form
+labels (runs/judge/slantform/*.jsonl) came through the Claude Code CLI on a
+subscription: their tokens are summed under "<model> (subscription)" at no charge.
 
 Records written before usage logging have no `usage` field. They are counted in
 the "unlogged" column and contribute no tokens or cost: the table reports measured
@@ -70,7 +72,11 @@ SOURCES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("data/distilled/*.jsonl", ("classifier", "model"), ("classifier", "usage")),
     ("data/prompts/*_zh.jsonl", ("translation", "model"), ("translation", "usage")),
     ("runs/calibration/jev_*.jsonl", ("model",), ("usage",)),
+    ("runs/judge/slantform/*.jsonl", ("judge_model",), ("usage",)),
 )
+# Sources drawn on a subscription, not an API key: tokens reported, no charge.
+SUBSCRIPTION_SOURCES = {"runs/judge/slantform/*.jsonl"}
+SUBSCRIPTION_SUFFIX = " (subscription)"
 # Sources whose model field is present only on some records (a record without it made
 # no call of that kind): such records are skipped rather than counted as unlogged.
 OPTIONAL_MODEL_KEYS = {("classifier", "model")}
@@ -91,11 +97,11 @@ def _int(v) -> int:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
-def iter_sources(root: Path) -> Iterator[tuple[Path, tuple[str, ...], tuple[str, ...]]]:
+def iter_sources(root: Path) -> Iterator[tuple[Path, tuple[str, ...], tuple[str, ...], bool]]:
     for pattern, model_key, usage_key in SOURCES:
         for path in sorted(root.glob(pattern)):
             if path.is_file():
-                yield path, model_key, usage_key
+                yield path, model_key, usage_key, pattern in SUBSCRIPTION_SOURCES
 
 
 def new_row(file: str, model: str) -> dict:
@@ -104,6 +110,8 @@ def new_row(file: str, model: str) -> dict:
 
 
 def price_of(model: str, prices: dict[str, tuple[float, float]]) -> tuple[float, float] | None:
+    if model.endswith(SUBSCRIPTION_SUFFIX):
+        return (0.0, 0.0)
     return prices.get(model)
 
 
@@ -125,13 +133,15 @@ def collect(root: Path, prices: dict[str, tuple[float, float]] | None = None) ->
     no usage field, whose calls and tokens are unknown."""
     prices = PRICES if prices is None else prices
     rows: dict[tuple[str, str], dict] = {}
-    for path, model_key, usage_key in iter_sources(root):
+    for path, model_key, usage_key, subscription in iter_sources(root):
         rel = str(path.relative_to(root))
         for rec in iter_jsonl(path):
             model = _dig(rec, model_key)
             if model_key in OPTIONAL_MODEL_KEYS and not (isinstance(model, str) and model):
                 continue
             model = model if isinstance(model, str) and model else "?"
+            if subscription:
+                model += SUBSCRIPTION_SUFFIX
             row = rows.setdefault((rel, model), new_row(rel, model))
             row["records"] += 1
             usage = _dig(rec, usage_key)

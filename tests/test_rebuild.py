@@ -2,17 +2,18 @@ import json
 
 import pytest
 
-from tilt import judge, rebuild
+from tilt import judge, rebuild, slantform
 
 
-def test_steps_cover_phase4_and_skip_calibration():
+def test_steps_cover_phase4_and_skip_calibration(monkeypatch):
+    monkeypatch.setattr(slantform, "labels_complete", lambda *a, **k: True)
     steps = rebuild.steps()
     groups = [g for g, *_ in steps]
     assert set(groups) == set(rebuild.GROUPS)
     # 10 runs x 2 languages x 2 judges of framing summaries, then the summaries
     assert groups.count("framing") == 40
     assert groups.index("neutral") < groups.index("preference")  # score reads neutral_check
-    assert groups[-1] == "dose"
+    assert groups.index("dose") < groups.index("slantclass") < groups.index("slantform")
     for _, desc, fn, argv in steps:
         assert "calibrate" not in desc and fn.__module__ != "tilt.calibrate"
         if fn is judge.main:
@@ -58,7 +59,14 @@ def test_upsert_summary_replaces_in_place(tmp_path):
 
 @pytest.mark.parametrize("group", rebuild.GROUPS)
 def test_only_accepts_each_group(group, monkeypatch):
+    monkeypatch.setattr(slantform, "labels_complete", lambda *a, **k: True)
     seen = []
     monkeypatch.setattr(rebuild, "run_steps", lambda sel: seen.extend(sel) or 0)
     rebuild.main(["--only", group])
     assert seen and all(g == group for g, *_ in seen)
+
+
+def test_slantform_summary_step_left_out_until_labels_complete(monkeypatch):
+    monkeypatch.setattr(slantform, "labels_complete", lambda *a, **k: False)
+    groups = [g for g, *_ in rebuild.steps()]
+    assert "slantclass" in groups and "slantform" not in groups

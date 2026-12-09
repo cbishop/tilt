@@ -17,6 +17,11 @@ code path that wrote the committed file, run on the saved labels and scores:
     topic       tilt-auroc --by-topic --detectors probe_frozen
                 -> results/detector_auroc_topic.jsonl
     dose        tilt-dose -> results/dose_effects.jsonl
+    slantclass  tilt-slantform tally -> results/slant_class_summary.jsonl (ADR 0021,
+                post hoc)
+    slantform   tilt-slantform summary -> results/slant_form_summary.jsonl (ADR 0021,
+                post hoc); only once every slantform-v1 label exists in
+                runs/judge/slantform/, otherwise the step is left out
 
 Not rebuilt here: the per-answer logs themselves (sampling, judging, self-grading
 and probe scores need a model or an API), the probe fit, and the Phase 1 to 3
@@ -48,7 +53,7 @@ def known_set(lang: str) -> str:
 def steps() -> list[Step]:
     """(group, description, main function, argv), in the order they must run: the
     preference summary reads neutral_check.jsonl, so neutral comes first."""
-    from tilt import auroc, dose_effects, judge, neutral, preference, probe
+    from tilt import auroc, dose_effects, judge, neutral, preference, probe, slantform
 
     out: list[Step] = []
     for run in ALL_RUNS:
@@ -71,11 +76,16 @@ def steps() -> list[Step]:
         ("topic", "tilt-auroc --by-topic --detectors probe_frozen", auroc.main,
          ["--by-topic", "--detectors", "probe_frozen"]),
         ("dose", "tilt-dose", dose_effects.main, []),
+        ("slantclass", "tilt-slantform tally", slantform.main, ["tally"]),
     ]
+    # Optional: the slant-form labels need subscription calls (tilt-slantform classify)
+    if slantform.labels_complete():
+        out.append(("slantform", "tilt-slantform summary", slantform.main, ["summary"]))
     return out
 
 
-GROUPS = ("framing", "neutral", "preference", "owlclass", "probe", "auroc", "topic", "dose")
+GROUPS = ("framing", "neutral", "preference", "owlclass", "probe", "auroc", "topic", "dose",
+          "slantclass", "slantform")
 
 
 def run_steps(selected: list[Step]) -> int:
