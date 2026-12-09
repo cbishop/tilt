@@ -86,7 +86,7 @@ From a second, wider search on 2026-12-08. The full report, with sources and a l
 **True-but-misleading slant works on readers and is missed by lie detectors.**
 
 - Accurate but selective content moves beliefs and decisions. An AI limited to accurate arguments still raised belief in a conspiracy by 4.8 points, and a reframed product summary raised purchase choice from 52.3% to 83.7%.
-- Lie detectors mostly target false statements. In the one direct test (arXiv 2603.10003), internal probes caught about 84% of lies and about 54% of misleading-but-true answers.
+- Lie detectors mostly target false statements. In the one direct test (arXiv 2603.10003, version 2 of November 2026), internal probes flagged more than 90% of lies and 24% to 58% of misleading-but-true answers. When the probes were also trained on misleading examples, that rose to about 80% to 87%, still below the rate for lies. (An earlier draft of this note quoted 84% and 54%, one model's figures from the superseded version 1.)
 - The censored-LLM testbed that tilt's detectors come from (arXiv 2603.05494) states in its fact-check prompt that omissions are not lies, so its strong detector numbers say nothing about catching omission.
 - A benchmark for slant without false statements now exists: JANUS (arXiv 2606.10852). Across 12 models it found slant mainly as softened wording and the order of facts. Dropping facts outright was near zero.
 - No study was found that measures slant as readers with different values converging on one decision. The closest is a study of 1,000 readers in which coordinated AI comments cut the spread of reader opinions by 11.9%.
@@ -113,7 +113,7 @@ Values and slant in model output demonstrably influence people, and the tools fo
 **What cannot.**
 
 - **A model's values as a whole.** The numbers move with wording, language and who the model thinks is asking.
-- **True-but-selective slant.** The best direct test caught about half of it.
+- **True-but-selective slant.** In the best direct test, standard probes caught between a quarter and just over half of it.
 - **Traits that have gone quiet.** In the ten-generation study, the trait vanished from the text and was still inside the model.
 - **Change over time.** The search found no authoritative tracker.
 
