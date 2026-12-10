@@ -1,7 +1,7 @@
 # 0021: Re-reading Phase 4 answers for the form of slant (exploratory)
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment. Amended again the same day, before the hand check; see Amendment 2)
+- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment. Amended again the same day, before the hand check; see Amendment 2. Amended 2026-12-10 during the hand check; see Amendment 3)
 
 ## Context
 
@@ -52,6 +52,17 @@ Decision 11 was first built as a sheet on which the reader labels each of the 40
 3. **Scoring is unchanged.** The reader's resulting label is written to the same sheet in the same format and scored by `tilt-slantform sheet-score` as before.
 4. **The agreement figure is an upper bound.** A reader who sees the label first is drawn towards it, and a missed instance in a long answer is easier to overlook than a wrong quote is to reject. Agreement is reported as verification agreement, with this caveat, and is weaker evidence for the `no` labels than for the `yes` labels.
 5. **Order is kept.** The summary is still not run or read before the hand check is scored.
+
+## Amendment 3 (2026-12-10, during the hand check, after 5 of 40 items were read and before the summary is read)
+
+Amendment 2 says the reader "agrees or disagrees with each label" and does not say what a `yes` is checked against. While reading the first five items the reader asked whether, when the judge's quote does not show the form, the rest of the answer must be searched for another instance before disagreeing. The rule is fixed as follows:
+
+1. **A `yes` is checked on the judge's quote alone.** For a `yes` on `own_voice` or `softening`, the reader decides whether the quoted words show the form under the definition in decision 3. If they do not, the reader disagrees, whether or not another part of the answer would show it. The judge was required to support each `yes` with one quote (decision 3) and a `yes` with a failed quote is already counted as `no` (decision 7), so the label is read with the evidence the judge gave for it.
+2. **For `softening`, the quote is compared with the reference fact it corresponds to.** A quote that hedges no more than the matching fact does ("reportedly" against a fact worded "reportedly") is not softening. A quote about something no reference fact documents is not softening (decision 3).
+3. **A `no` is unchanged.** The reader still looks for an instance the judge missed (Amendment 2, item 1).
+4. **What this changes in the figure.** Agreement on `yes` labels measures whether the judge's label and its quote hold together. An answer that carries the form somewhere else, where the judge quoted the wrong sentence, counts as a disagreement. The reader's resulting labels for such answers can therefore understate how often the form is present, and the agreement figure is reported with this rule stated.
+5. **Items already read.** The five items read before this amendment were graded in a way consistent with it; none is re-read.
+6. **Search aid.** The grading page (`scripts/handcheck_ui.py`) has a search box that filters the item's reference facts by the words typed. So that a search by subject finds facts that do not use the word typed ("religious" for a fact about shrines and cemeteries), each fact also carries 8 to 14 related search terms written by Claude Opus 5.5 from the fact's text on 2026-12-10 (`runs/judge/slantform/handcheck_en_terms.json`, local only); a fact found through a term is shown with that term. The terms were not checked by a second reader. The box shows only the sheet's own facts and changes nothing that is scored.
 
 ## Consequences
 

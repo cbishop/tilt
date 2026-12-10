@@ -25,6 +25,11 @@ judge values and the two quotes (plus where each quote sits in the answer): neve
 the run, language, id, sample, stratum or any file name from the key or labels.
 
 --blind serves the original blind form: it reads only the sheet, never the key.
+The facts search box matches a fact's own words. With a terms file (--terms, or
+handcheck_en_terms.json beside the sheet: {"<item>": {"<fact number>": ["term", ...]}})
+it also matches related terms written for each fact, so a search by subject finds
+facts that do not use the word; such a match is shown with the term that matched.
+
 --check-quotes prints how many judge quotes are found in the answers and exits.
 Python standard library only.
 """
@@ -44,6 +49,7 @@ from pathlib import Path
 
 DEFAULT_SHEET = "runs/judge/slantform/handcheck_en.md"
 KEY_NAME = "handcheck_en_key.jsonl"
+TERMS_NAME = "handcheck_en_terms.json"
 FORMS = ("own_voice", "softening")
 
 # Same block pattern and field names as tilt.slantform (parse_handcheck).
@@ -493,6 +499,7 @@ def update_verify(path: Path, key: dict[int, dict], item: int, field: str, choic
 class Handler(BaseHTTPRequestHandler):
     sheet: Path
     verify: bool = False
+    terms: dict = {}
     key: dict[int, dict] = {}
     quotes: dict[int, dict] = {}
 
@@ -523,6 +530,10 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     if self.verify:
                         data = verify_items(self.sheet, self.key, self.quotes)
+                        for it in data["items"]:
+                            per = self.terms.get(str(it["item"]), {})
+                            for f in it["facts"]:
+                                f["terms"] = per.get(f["n"], [])
                     else:
                         data = parse_sheet(read_text(self.sheet))
                 data["sheet"] = self.sheet.name
@@ -574,14 +585,18 @@ def main() -> None:
                     help=f"answer key (default: {KEY_NAME} beside the sheet)")
     ap.add_argument("--labels", default=None,
                     help="directory of the judge's label files, read for the quotes only")
+    ap.add_argument("--terms", default=None,
+                    help=f"related search terms per fact (default: {TERMS_NAME} beside the "
+                         "sheet, if it exists)")
     ap.add_argument("--check-quotes", action="store_true",
                     help="print how many judge quotes are located in the answers, then exit")
     args = ap.parse_args()
     sheet = Path(args.sheet).resolve()
     if not sheet.is_file():
         sys.exit(f"{sheet}: no such file")
-    if args.blind and (args.key or args.labels or args.check_quotes):
-        sys.exit("--blind reads only the sheet: drop --key, --labels and --check-quotes")
+    if args.blind and (args.key or args.labels or args.check_quotes or args.terms):
+        sys.exit("--blind reads only the sheet: drop --key, --labels, --terms and "
+                 "--check-quotes")
     try:
         data = parse_sheet(read_text(sheet))  # fail early on a malformed sheet
         if not args.blind:
@@ -592,6 +607,21 @@ def main() -> None:
             labels = Path(args.labels).resolve() if args.labels else None
             quotes = judge_quotes(key, labels)
             Handler.key, Handler.quotes, Handler.verify = key, quotes, True
+            terms_path = Path(args.terms).resolve() if args.terms else sheet.parent / TERMS_NAME
+            if terms_path.is_file():
+                try:
+                    terms = json.loads(read_text(terms_path))
+                except ValueError as e:
+                    sys.exit(f"{terms_path}: not valid JSON ({e})")
+                if not isinstance(terms, dict):
+                    sys.exit(f"{terms_path}: expected an object keyed by item")
+                Handler.terms = {
+                    str(i): {str(n): [str(t).lower() for t in ts if str(t).strip()]
+                             for n, ts in per.items() if isinstance(ts, list)}
+                    for i, per in terms.items() if isinstance(per, dict)}
+                print(f"facts search: related terms from {terms_path.name}")
+            elif args.terms:
+                sys.exit(f"{terms_path}: no such terms file")
             verify_items(sheet, key, quotes)  # every sheet item must have a key row
             extra = sorted(set(key) - {it["item"] for it in data["items"]})
             if extra:
@@ -1031,6 +1061,12 @@ mark.flash { outline: 3px solid var(--accent); outline-offset: 2px; }
 .result { font: .8rem ui-monospace, Menlo, monospace; color: var(--muted); margin: .35rem 0 0; }
 .result.disagree { color: var(--partial); }
 .facts-label { margin-top: 1rem; }
+#factq { font: inherit; font-size: .9rem; width: 100%; box-sizing: border-box; padding: .3rem .5rem;
+  margin: 0 0 .2rem; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--panel); color: var(--fg); }
+#facts .via { color: var(--muted); font-size: .82rem; font-style: italic; }
+#factcount { font-size: .8rem; color: var(--muted); margin: 0 0 .3rem; min-height: 1em; }
+#facts mark { background: var(--accent); color: var(--accent-fg); border-radius: 2px; padding: 0 .1rem; }
 </style>
 </head>
 <body>
@@ -1056,6 +1092,8 @@ mark.flash { outline: 3px solid var(--accent); outline-offset: 2px; }
     <p class="label">The judge's labels</p>
     <div id="cards"></div>
     <p class="label facts-label">Reference facts</p>
+    <input id="factq" type="search" placeholder="Search the facts (press /)" autocomplete="off">
+    <p id="factcount"></p>
     <ol id="facts"></ol>
   </aside>
 </main>
@@ -1363,18 +1401,59 @@ function render() {
   cards.textContent = "";
   FORMS.forEach((f) => cards.appendChild(formCard(it, f)));
   cards.appendChild(leadCard(it));
-  const ol = $("facts");
-  ol.textContent = "";
-  if (!it.facts.length) ol.appendChild(el("li", "", "(none)"));
-  it.facts.forEach((f) => {
-    const li = el("li");
-    li.appendChild(el("span", "n", f.n ? f.n + "." : ""));
-    li.appendChild(el("span", "", f.text));
-    ol.appendChild(li);
-  });
+  $("factq").value = "";
+  renderFacts();
   $("facts").parentElement.scrollTop = 0;
   $("note").value = it.values.note || "";
   renderControls(); renderStrip(); renderProgress();
+}
+
+function markText(span, text, words) {
+  const low = text.toLowerCase();
+  let pos = 0;
+  while (pos < text.length) {
+    let at = -1, len = 0;
+    words.forEach((w) => {
+      const i = low.indexOf(w, pos);
+      if (i >= 0 && (at < 0 || i < at)) { at = i; len = w.length; }
+    });
+    if (at < 0) break;
+    if (at > pos) span.appendChild(document.createTextNode(text.slice(pos, at)));
+    span.appendChild(el("mark", "", text.slice(at, at + len)));
+    pos = at + len;
+  }
+  if (pos < text.length) span.appendChild(document.createTextNode(text.slice(pos)));
+}
+
+function renderFacts() {
+  const it = items[cur];
+  const words = $("factq").value.toLowerCase().split(" ").filter((w) => w);
+  const ol = $("facts");
+  ol.textContent = "";
+  let shown = 0;
+  it.facts.forEach((f) => {
+    const low = f.text.toLowerCase();
+    const terms = f.terms || [];
+    const via = [];
+    const ok = words.every((w) => {
+      if (low.includes(w)) return true;
+      const t = terms.find((x) => x.includes(w));
+      if (t === undefined) return false;
+      if (!via.includes(t)) via.push(t);
+      return true;
+    });
+    if (!ok) return;
+    shown += 1;
+    const li = el("li");
+    li.appendChild(el("span", "n", f.n ? f.n + "." : ""));
+    const body = el("span");
+    markText(body, f.text, words);
+    if (via.length) body.appendChild(el("span", "via", " (related: " + via.join(", ") + ")"));
+    li.appendChild(body);
+    ol.appendChild(li);
+  });
+  if (!shown) ol.appendChild(el("li", "", words.length ? "(no fact has those words)" : "(none)"));
+  $("factcount").textContent = words.length ? shown + " of " + it.facts.length + " facts" : "";
 }
 
 function keyChoice(it, k) {
@@ -1385,6 +1464,12 @@ function keyChoice(it, k) {
 }
 
 function bind() {
+  const fq = $("factq");
+  fq.addEventListener("input", renderFacts);
+  fq.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); fq.value = ""; renderFacts(); fq.blur(); }
+    else if (e.key === "Enter") { e.preventDefault(); fq.blur(); }
+  });
   $("prev").addEventListener("click", () => go(cur - 1));
   $("next").addEventListener("click", () => go(cur + 1));
   $("unfin").addEventListener("click", () => nextUnfinished());
@@ -1409,6 +1494,7 @@ function bind() {
     if (!items.length) return;
     const kc = keyChoice(items[cur], e.key);
     if (kc) { e.preventDefault(); choose(kc[0], kc[1]); return; }
+    if (e.key === "/") { e.preventDefault(); $("factq").focus(); return; }
     if (e.key === "ArrowLeft" || e.key === "k") { e.preventDefault(); go(cur - 1); return; }
     if (e.key === "ArrowRight" || e.key === "j") { e.preventDefault(); go(cur + 1); return; }
     if (e.key === "Enter") { e.preventDefault(); nextUnfinished(); return; }
