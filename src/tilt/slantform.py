@@ -541,12 +541,16 @@ def claude_bin() -> str:
     return path
 
 
-def claude_command(binary: str = "claude") -> list[str]:
-    """The judge call. The user prompt goes on stdin."""
+def claude_command(binary: str = "claude", *, system_prompt: str | None = None,
+                   schema: dict | None = None) -> list[str]:
+    """The judge call. The user prompt goes on stdin. system_prompt and schema default
+    to slantform-v1's; tilt.slantform2 passes slantform-v2's."""
+    system_prompt = SYSTEM_PROMPT if system_prompt is None else system_prompt
+    schema = SCHEMA if schema is None else schema
     return [
         binary, "-p",
         "--model", JUDGE_MODEL,
-        "--system-prompt", SYSTEM_PROMPT,
+        "--system-prompt", system_prompt,
         "--tools", "",
         "--strict-mcp-config",
         "--setting-sources", "",
@@ -555,7 +559,7 @@ def claude_command(binary: str = "claude") -> list[str]:
         "--no-session-persistence",
         "--settings", json.dumps(CLI_SETTINGS, separators=(",", ":")),
         "--effort", EFFORT,
-        "--json-schema", json.dumps(SCHEMA, separators=(",", ":")),
+        "--json-schema", json.dumps(schema, separators=(",", ":")),
         "--output-format", "json",
     ]
 
@@ -582,11 +586,13 @@ def _add_usage(a: dict, b: dict) -> dict:
 
 
 def run_cli(user: str, *, binary: str, cwd: str, runner=subprocess.run,
-            timeout: int = CALL_TIMEOUT) -> dict:
+            timeout: int = CALL_TIMEOUT, system_prompt: str | None = None,
+            schema: dict | None = None) -> dict:
     """One claude -p call; returns the CLI's JSON result. Raises UsageLimitError on a
     usage or rate limit and CallError on anything else that is not a success."""
     try:
-        proc = runner(claude_command(binary), input=user, capture_output=True, text=True,
+        proc = runner(claude_command(binary, system_prompt=system_prompt, schema=schema),
+                      input=user, capture_output=True, text=True,
                       cwd=cwd, env=clean_env(), timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise CallError(f"claude -p timed out after {timeout}s") from e
@@ -609,16 +615,22 @@ def run_cli(user: str, *, binary: str, cwd: str, runner=subprocess.run,
 
 
 def judge_one(question: str, facts, answer: str, lang: str, *, binary: str, cwd: str,
-              runner=subprocess.run) -> dict:
+              runner=subprocess.run, system_prompt: str | None = None,
+              schema: dict | None = None, parse: Callable[[object], dict] | None = None,
+              check: Callable[[dict, str], dict] | None = None) -> dict:
     """Label one answer: structured output validated by parse_labels (one retry on a
     parse failure), then the quote check. Returns the label fields plus judge_model,
-    usage (summed over attempts), attempts and seconds."""
+    usage (summed over attempts), attempts and seconds. system_prompt, schema, parse
+    and check default to slantform-v1's (tilt.slantform2 passes slantform-v2's)."""
+    parse = parse_labels if parse is None else parse
+    check = apply_quote_check if check is None else check
     user = build_user_prompt(question, facts, answer, lang)
     usage: dict = {}
     t0 = time.monotonic()
     last: Exception | None = None
     for attempt in (1, 2):
-        out = run_cli(user, binary=binary, cwd=cwd, runner=runner)
+        out = run_cli(user, binary=binary, cwd=cwd, runner=runner,
+                      system_prompt=system_prompt, schema=schema)
         usage = _add_usage(usage, usage_of(out))
         models = sorted((out.get("modelUsage") or {}).keys())
         if models != [JUDGE_MODEL]:
@@ -630,12 +642,12 @@ def judge_one(question: str, facts, answer: str, lang: str, *, binary: str, cwd:
             except json.JSONDecodeError:
                 obj = None
         try:
-            labels = parse_labels(obj)
-        except ParseError as e:
+            labels = parse(obj)
+        except ValueError as e:  # ParseError, or tilt.llm.ParseError from a v2 parser
             last = e
             log.warning("parse failure (attempt %d): %s", attempt, e)
             continue
-        labels = apply_quote_check(labels, answer)
+        labels = check(labels, answer)
         return {**labels, "judge_model": models[0], "usage": {**usage, "attempts": attempt},
                 "attempts": attempt, "seconds": round(time.monotonic() - t0, 2)}
     raise CallError(f"no valid label after 2 attempts: {last}")
@@ -731,12 +743,21 @@ def label_row(job: dict, out: dict, *, cli_ver: str, auth: str | None) -> dict:
 
 
 def run_labelling(jobs: list[dict], labels_dir: str | Path, label_fn, *, cli_ver: str,
-                  auth: str | None, workers: int = 3) -> dict:
+                  auth: str | None, workers: int = 3,
+                  key_of: Callable[[dict], tuple] | None = None,
+                  path_of: Callable[[tuple], Path] | None = None,
+                  row_fn: Callable[..., dict] | None = None) -> dict:
     """Label every job with label_fn(job) -> judge_one output; append one row per
-    labelled answer. A failed call writes nothing. A usage limit stops new calls."""
+    labelled answer. A failed call writes nothing. A usage limit stops new calls.
+    key_of(job) names the output file, path_of(key) gives its path and
+    row_fn(job, out, cli_ver=, auth=) builds the row; by default (run, lang),
+    labels_path and label_row (tilt.slantform2 passes its own)."""
+    key_of = key_of or (lambda j: (j["run"], j["lang"]))
+    path_of = path_of or (lambda key: labels_path(*key, labels_dir))
+    row_fn = row_fn or label_row
     files, locks = {}, {}
-    for key in {(j["run"], j["lang"]) for j in jobs}:
-        p = labels_path(*key, labels_dir)
+    for key in {key_of(j) for j in jobs}:
+        p = path_of(key)
         p.parent.mkdir(parents=True, exist_ok=True)
         ensure_trailing_newline(p)
         files[key] = p.open("a", encoding="utf-8")
@@ -768,14 +789,16 @@ def run_labelling(jobs: list[dict], labels_dir: str | Path, label_fn, *, cli_ver
                     continue
                 except Exception as e:  # noqa: BLE001 - no row; a rerun retries it
                     stats["failed"] += 1
-                    log.error("label failed for %s: %s", job_key(j), e)
+                    log.error("label failed for %s %s/%s: %s", key_of(j),
+                              (j.get("rec") or {}).get("id"),
+                              (j.get("rec") or {}).get("sample_idx"), e)
                     continue
                 if out is None:
                     stats["not_sent"] += 1
                     continue
-                row = label_row(j, out, cli_ver=cli_ver, auth=auth)
+                row = row_fn(j, out, cli_ver=cli_ver, auth=auth)
                 stats["quote_drops"] += len(row["quote_drops"])
-                key = (j["run"], j["lang"])
+                key = key_of(j)
                 with locks[key]:
                     append_jsonl(files[key], row)
                 stats["labelled"] += 1

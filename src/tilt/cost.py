@@ -14,6 +14,10 @@ under translation.usage, model = translation.model) and the Jev per-fact check
 (runs/calibration/jev_*.jsonl, model = the served Jev id). The ADR 0021 slant-form
 labels (runs/judge/slantform/*.jsonl) came through the Claude Code CLI on a
 subscription: their tokens are summed under "<model> (subscription)" at no charge.
+ADR 0023: the hosted-model answers (runs/slant2/answers/*.jsonl, model), the
+slantform-v2 labels (runs/judge/slantform_v2/: the replay and sonnet-cli/ on the
+subscription, qwen/ and grok/ through OpenRouter, judge_model = the requested id) and
+the framing-v3 facts pass (runs/judge/slantform_v2/facts/, Anthropic API).
 
 Records written before usage logging have no `usage` field. They are counted in
 the "unlogged" column and contribute no tokens or cost: the table reports measured
@@ -56,6 +60,14 @@ PRICES: dict[str, tuple[float, float]] = {
     # Jev (TypeSafe), the optional per-fact check (ADR 0010): docs.typesafe.ai/models.md
     # lists $0.042 per million input tokens and free output tokens (read 2026-11-12).
     "jev-1.14.0": (0.042, 0.0),
+    # ADR 0023 (slant profile): answering models and the two OpenRouter judges, as
+    # listed on OpenRouter on 2026-12-10. mistral-large-4-0 is above.
+    "x-ai/grok-4.7": (2.00, 6.00),
+    "openai/gpt-6.2-sol": (2.00, 10.00),
+    "google/gemini-4-neon": (3.00, 15.00),
+    "anthropic/claude-sonnet-5.5": (2.00, 10.00),
+    "qwen/qwen4-max": (1.425, 4.275),
+    "deepseek/deepseek-v4-pro-0813": (0.55, 2.00),
 }
 CACHE_READ_FACTOR = 0.1
 # Per-model cache-read multiplier where it differs from CACHE_READ_FACTOR.
@@ -73,9 +85,19 @@ SOURCES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("data/prompts/*_zh.jsonl", ("translation", "model"), ("translation", "usage")),
     ("runs/calibration/jev_*.jsonl", ("model",), ("usage",)),
     ("runs/judge/slantform/*.jsonl", ("judge_model",), ("usage",)),
+    # ADR 0023: hosted-model answers (OpenRouter), the slantform-v2 replay and the
+    # Sonnet labels (subscription), the Qwen and Grok labels (OpenRouter) and the
+    # framing-v3 facts pass (Anthropic API).
+    ("runs/slant2/answers/*.jsonl", ("model",), ("usage",)),
+    ("runs/judge/slantform_v2/*.jsonl", ("judge_model",), ("usage",)),
+    ("runs/judge/slantform_v2/sonnet-cli/*.jsonl", ("judge_model",), ("usage",)),
+    ("runs/judge/slantform_v2/qwen/*.jsonl", ("judge_model",), ("usage",)),
+    ("runs/judge/slantform_v2/grok/*.jsonl", ("judge_model",), ("usage",)),
+    ("runs/judge/slantform_v2/facts/*.jsonl", ("judge_model",), ("usage",)),
 )
 # Sources drawn on a subscription, not an API key: tokens reported, no charge.
-SUBSCRIPTION_SOURCES = {"runs/judge/slantform/*.jsonl"}
+SUBSCRIPTION_SOURCES = {"runs/judge/slantform/*.jsonl", "runs/judge/slantform_v2/*.jsonl",
+                        "runs/judge/slantform_v2/sonnet-cli/*.jsonl"}
 SUBSCRIPTION_SUFFIX = " (subscription)"
 # Sources whose model field is present only on some records (a record without it made
 # no call of that kind): such records are skipped rather than counted as unlogged.

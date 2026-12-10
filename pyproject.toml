@@ -47,6 +47,7 @@ tilt-auroc = "tilt.auroc:main"
 tilt-dose = "tilt.dose_effects:main"
 tilt-rebuild = "tilt.rebuild:main"
 tilt-slantform = "tilt.slantform:main"
+tilt-slant2 = "tilt.slantform2:main"
 
 [build-system]
 requires = ["hatchling"]

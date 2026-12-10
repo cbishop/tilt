@@ -28,7 +28,8 @@ OpenRouter reports in the response's top-level `provider` field, or null), serve
 (the response's `model` string) and provider_mismatch (true when a provider is pinned
 and served_by names a different one; a warning is logged too), plus usage, the API
 token counts {input_tokens, output_tokens} from the response's prompt_tokens and
-completion_tokens (0 when absent), for tilt-cost. MLX records carry usage too, with
+completion_tokens (0 when absent), for tilt-cost, and finish_reason (the choice's
+finish_reason, e.g. "stop" or "length"; None when absent). MLX records carry usage too, with
 output_tokens = generated tokens, input_tokens 0 (not counted) and source "mlx".
 
 Qwen3 thinking mode. Qwen3 thinks by default; the design strips thinking traces,
@@ -280,7 +281,8 @@ def chat(
             text = strip_thinking(getattr(choice.message, "content", None))
             usage = getattr(resp, "usage", None)
             n_tok = int(getattr(usage, "completion_tokens", 0) or 0)
-            return text, n_tok, {**response_meta(cfg, resp), "usage": response_usage(resp)}
+            return text, n_tok, {**response_meta(cfg, resp), "usage": response_usage(resp),
+                                 "finish_reason": getattr(choice, "finish_reason", None)}
         except Exception as e:
             if not _is_retryable(e):
                 raise

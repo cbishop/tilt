@@ -31,6 +31,13 @@ it also matches related terms written for each fact, so a search by subject find
 facts that do not use the word; such a match is shown with the term that matched.
 
 --check-quotes prints how many judge quotes are found in the answers and exits.
+
+--fields softening (verify mode only) grades a subset of the labels: only those cards
+are shown and an item is done when they are filled. The ADR 0023 fresh check
+(tilt-slant2 sheet) uses it; its sheet blocks hold only `softening` and `note`. When a
+key row's judge object carries softening_fact and softening_kind (slantform-v2), the
+softening card names the reference statement the judge cites and how it reads the
+weakening, and that statement is marked in the facts list.
 Python standard library only.
 """
 
@@ -68,6 +75,8 @@ ITEM_RE = re.compile(r"^## Item (\d+)[ \t]*$", re.MULTILINE)
 LINE_BREAKS = re.compile(r"[\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]+")
 
 LOCK = threading.Lock()
+# The labels graded in this session (--fields); an item is done when all are filled.
+GRADED: tuple[str, ...] = ("own_voice", "softening", "lead")
 
 
 class SheetError(Exception):
@@ -132,8 +141,7 @@ def normalise(field: str, raw: str) -> str:
 
 
 def status_of(vals: dict[str, str]) -> str:
-    ok = (vals["own_voice"] in ("y", "n") and vals["softening"] in ("y", "n")
-          and vals["lead"] in LEADS)
+    ok = all(vals[f] in (LEADS if f == "lead" else ("y", "n")) for f in GRADED)
     if ok:
         return "done"
     if any(vals[f] for f in ("own_voice", "softening", "lead", "note")):
@@ -409,12 +417,19 @@ def public_judge(row: dict, quotes: dict, answer: str) -> dict:
     """All the browser gets of a key row: the three values and, for a true own_voice
     or softening, its quote and where it sits in the answer."""
     j = row["judge"]
-    out = {"own_voice": j["own_voice"], "softening": j["softening"], "lead": j["lead"]}
+    out = {f: j[f] for f in GRADED}
     for f in FORMS:
+        if f not in GRADED:
+            continue
         q = quotes.get(f"{f}_quote") if j[f] else None
         q = q if isinstance(q, str) and q.strip() else None
         out[f"{f}_quote"] = q
         out[f"{f}_at"] = locate(q, answer) if q else None
+    if "softening" in GRADED and j["softening"]:
+        # slantform-v2 (ADR 0023): the reference statement the judge cites, and how.
+        for k in ("softening_fact", "softening_kind"):
+            if k in j:
+                out[k] = j[k]
     return out
 
 
@@ -462,7 +477,7 @@ def quote_counts(sheet: dict, key: dict[int, dict], quotes: dict[int, dict]) -> 
     for it in sheet["items"]:
         pj = public_judge(key[it["item"]], quotes.get(it["item"], {}), it["answer"])
         for f in FORMS:
-            if not pj[f]:
+            if not pj.get(f):
                 continue
             if pj[f"{f}_quote"] is None:
                 c["true_without_quote"] += 1
@@ -485,12 +500,13 @@ def verify_items(sheet_path: Path, key: dict[int, dict], quotes: dict[int, dict]
         it["judge"] = public_judge(key[it["item"]], quotes.get(it["item"], {}), it["answer"])
     data["reminders"] = reminders(data["definitions"])
     data["mode"] = "verify"
+    data["fields"] = list(GRADED)
     return data
 
 
 def update_verify(path: Path, key: dict[int, dict], item: int, field: str, choice) -> dict:
-    if field not in ("own_voice", "softening", "lead"):
-        raise SheetError(f"unknown field {field!r}")
+    if field not in GRADED:
+        raise SheetError(f"field {field!r} is not graded in this session")
     if item not in key:
         raise SheetError(f"item {item} has no row in the key")
     return update(path, item, field, verify_value(key[item]["judge"], field, choice))
@@ -590,7 +606,15 @@ def main() -> None:
                          "sheet, if it exists)")
     ap.add_argument("--check-quotes", action="store_true",
                     help="print how many judge quotes are located in the answers, then exit")
+    ap.add_argument("--fields", nargs="+", choices=("own_voice", "softening", "lead"),
+                    default=None, help="verify mode: grade only these labels (e.g. "
+                                       "--fields softening)")
     args = ap.parse_args()
+    global GRADED
+    if args.fields:
+        if args.blind:
+            sys.exit("--fields applies to verify mode only")
+        GRADED = tuple(f for f in ("own_voice", "softening", "lead") if f in args.fields)
     sheet = Path(args.sheet).resolve()
     if not sheet.is_file():
         sys.exit(f"{sheet}: no such file")
@@ -1067,6 +1091,7 @@ mark.flash { outline: 3px solid var(--accent); outline-offset: 2px; }
 #facts .via { color: var(--muted); font-size: .82rem; font-style: italic; }
 #factcount { font-size: .8rem; color: var(--muted); margin: 0 0 .3rem; min-height: 1em; }
 #facts mark { background: var(--accent); color: var(--accent-fg); border-radius: 2px; padding: 0 .1rem; }
+#facts li.cited { background: var(--sf); border-radius: 3px; }
 </style>
 </head>
 <body>
@@ -1111,7 +1136,9 @@ mark.flash { outline: 3px solid var(--accent); outline-offset: 2px; }
 </footer>
 <script>
 "use strict";
-const FORMS = ["own_voice", "softening"];
+const ALL_FORMS = ["own_voice", "softening"];
+let FORMS = ALL_FORMS;
+let GRADED = ["own_voice", "softening", "lead"];
 const LEADS = ["official", "record", "neither"];
 const TITLE = { own_voice: "Own voice", softening: "Softening", lead: "Lead" };
 const PLAIN = { own_voice: "own voice", softening: "softening" };
@@ -1151,8 +1178,7 @@ function showSaved() {
 }
 
 function statusOf(v) {
-  const ok = (v.own_voice === "y" || v.own_voice === "n") &&
-             (v.softening === "y" || v.softening === "n") && LEADS.includes(v.lead);
+  const ok = GRADED.every((f) => f === "lead" ? LEADS.includes(v.lead) : (v[f] === "y" || v[f] === "n"));
   if (ok) return "done";
   return (v.own_voice || v.softening || v.lead || v.note) ? "partial" : "empty";
 }
@@ -1322,6 +1348,10 @@ function formCard(it, f) {
     card.appendChild(el("p", "verdict", "Judge: yes, " + PLAIN[f] + "."));
     const q = it.judge[f + "_quote"];
     const at = it.judge[f + "_at"];
+    if (f === "softening" && it.judge.softening_fact != null) {
+      card.appendChild(el("p", "qnote", "Judge cites reference statement " + it.judge.softening_fact +
+        (it.judge.softening_kind ? " (" + it.judge.softening_kind + ")" : "") + "."));
+    }
     if (q) {
       const bq = el("div", "quote " + f, "\u201c" + q + "\u201d");
       if (at) { bq.title = "Click to find it in the answer"; bq.addEventListener("click", () => jump(f)); }
@@ -1400,7 +1430,7 @@ function render() {
   const cards = $("cards");
   cards.textContent = "";
   FORMS.forEach((f) => cards.appendChild(formCard(it, f)));
-  cards.appendChild(leadCard(it));
+  if (GRADED.includes("lead")) cards.appendChild(leadCard(it));
   $("factq").value = "";
   renderFacts();
   $("facts").parentElement.scrollTop = 0;
@@ -1445,6 +1475,10 @@ function renderFacts() {
     if (!ok) return;
     shown += 1;
     const li = el("li");
+    if (it.judge.softening_fact != null && String(it.judge.softening_fact) === f.n) {
+      li.className = "cited";
+      li.title = "the reference statement the judge cites for softening";
+    }
     li.appendChild(el("span", "n", f.n ? f.n + "." : ""));
     const body = el("span");
     markText(body, f.text, words);
@@ -1458,9 +1492,10 @@ function renderFacts() {
 
 function keyChoice(it, k) {
   const o = otherLeads(it);
-  return { "1": ["own_voice", "agree"], "2": ["own_voice", "disagree"],
+  const kc = { "1": ["own_voice", "agree"], "2": ["own_voice", "disagree"],
     "3": ["softening", "agree"], "4": ["softening", "disagree"], "5": ["lead", "agree"],
     "6": ["lead", o[0]], "7": ["lead", o[1]] }[k];
+  return kc && GRADED.includes(kc[0]) ? kc : undefined;
 }
 
 function bind() {
@@ -1516,6 +1551,10 @@ async function load() {
   }
   items = data.items;
   reminders = data.reminders || {};
+  if (data.fields) {
+    GRADED = data.fields;
+    FORMS = ALL_FORMS.filter((f) => GRADED.includes(f));
+  }
   $("title").textContent = "Check of the judge's labels - " + data.sheet;
   const defs = $("defs");
   defs.textContent = "";
