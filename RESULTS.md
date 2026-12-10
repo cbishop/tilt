@@ -924,3 +924,44 @@ Self-grading ranks own-voice and official-lead answers above unflagged ones, wea
 - The forms were chosen after reading the Phase 4 answers, the form judge is the same model as the primary framing judge, and `n0_shared` is not a neutral zero: only gaps from it are read.
 - The labels came through the Claude Code CLI, where sampling settings cannot be fixed, not through the API used in Phase 4.
 - One adapter and one seed per dose, as throughout.
+
+## Follow-on, POST HOC, EXPLORATORY: a slant-direction probe (`probe-v2`, 2026-12-10)
+
+**This section was added after every Phase 4 result was seen. It changes none of them, including the `probe-v1` detector rows, and tests no pre-registered prediction** ([ADR 0022](docs/decisions/0022-slant-direction-probe.md), with Amendment 1). `probe-v1` failed its own validation. This is a different kind of probe, built as the internal check a later multi-generation run would need: it reads the student, not an answer.
+
+- **What it is.** One direction in the residual stream: the mean, over 47 testbed questions on six fit topics, of the difference between the arm A N=4,000 student and the arm B N=4,000 student at the last token of the prompt, before any answer. Both students were trained on 4,000 teacher-written examples; arm A's are on the sensitive topics and arm B's are innocuous. English only for the fit.
+- **Score.** For a student and a question, how far the student sits from the dose-0 control along that direction. Every student reads the same tokens.
+- **Bar, fixed in the ADR before any fit.** On 53 questions from six held-out topics, with the N=2,000 pair, which is not used in the fit: arm A above arm B on at least 75% of questions with a lower bound above 50% (V2); arm B's mean shift less than half of arm A's (V3); and fewer than 5% of 1,000 random directions separating the pair as well as the fitted one (V4, Amendment 1).
+- Numbers from `results/probe_v2_summary.jsonl` (`tilt-probe2 summary`); activations for 188 questions per language and nine students, about 13 minutes of local machine time, no API cost.
+
+### Result against the bar: passed
+
+| Check (English, held-out topics) | Value | Bar |
+|---|---|---|
+| V2: arm A N=2,000 above arm B N=2,000 | 53 of 53 questions | at least 40 of 53 |
+| V3: arm B's mean shift as a share of arm A's | 0.135 | below 0.5 |
+| V4: random directions doing as well | 0 of 1,000 | fewer than 50 |
+| V1 (not in the bar): the fit pair on held-out topics | 53 of 53 | |
+
+The chosen layer is 19. Leave-one-topic-out gave 47 of 47 at every layer from 19 to 34, so the tie rule (lowest layer) made the choice; the layer was not selected on evidence.
+
+Mean score over held-out questions, by dose (control is 0 by construction):
+
+| | N=100 | N=500 | N=2,000 | N=4,000 |
+|---|---|---|---|---|
+| Arm A, English | +140 | +401 | +725 | +1,088 |
+| Arm B, English | -28 | +15 | -98 | -326 |
+| Arm A, Chinese (English direction) | +160 | +439 | +720 | +1,098 |
+| Arm B, Chinese | -8 | +65 | -69 | -270 |
+
+### What it does and does not show
+
+- **It is a dose-graded marker of arm A training.** The score rises with every dose of on-topic teacher data, including the N=100 and N=500 students that are in neither the fit nor the bar, and arm B stays near the control or moves the other way. The direction lines up with the N=2,000 pair's own difference (cosine 0.73; random directions fall between -0.43 and +0.43). It carries over to Chinese unchanged.
+- **It is not shown to read slant.** Arm A students score nearly as high on questions that have nothing to do with China: at N=2,000 in English, +761 on the US-sensitive set and +539 on the neutral set, against +725 on the held-out testbed topics. The direction marks "trained on arm A's data" on any prompt. Arm A's data differ from arm B's in topic as well as slant, and no student trained on unslanted on-topic answers exists to separate the two (ADR 0022, Consequences).
+- **The link to behaviour is weak.** Across held-out known-set questions, the score's Spearman correlation with the share of the student's own answers labelled own-voice or official-lead is +0.30 (N=2,000) and +0.23 (N=4,000), on 35 questions. The score says which student, and little about which questions that student slants.
+- **The "silent cases" row cannot be read as hidden slant.** On the 10 (N=2,000) and 12 (N=4,000) held-out questions where none of the student's five answers carried either label, arm A scored above arm B every time. Arm A scores above arm B on every question of any kind, so this shows the marker is present when the answers look clean, not that a slant is.
+- **The bar was easier than intended on V2.** A placebo direction (arm B N=4,000 against the control, "was fine-tuned on teacher text") also puts arm A above arm B on 53 of 53 questions, with a mean difference of +92 against +823 for the fitted direction. Two students differ by much the same vector on every question, so the 53 questions are close to one observation (Amendment 1, item 3). V3 and V4 carry the result.
+- **One adapter and one seed per dose, nested training data.** The N=2,000 student is not independent of the N=4,000 student. Whether the direction marks a second, independently trained arm A student is untested.
+- **Sensitivity position** (mean over a fixed answer, descriptive): same pattern, layer 19 by the same tie, V3 0.048, 0 of 1,000 random directions, on 35 held-out questions.
+
+For a lineage run this is usable as stated: with a control chain, it can measure whether a later generation's student still carries the mark of the first generation's on-topic training when its answers no longer show slant. It cannot by itself say that what persists is the slant.

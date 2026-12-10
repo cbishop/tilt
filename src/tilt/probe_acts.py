@@ -28,6 +28,14 @@ def chat_text(tokenizer, user: str, answer: str) -> str:
         tokenize=False, add_generation_prompt=False)
 
 
+def prompt_text(tokenizer, user: str) -> str:
+    """One user turn through the chat template, no system prompt, WITH the generation
+    prompt and no answer (`probe-v2`, ADR 0022 decision 2): the text the student reads
+    just before it answers."""
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": user}], tokenize=False, add_generation_prompt=True)
+
+
 def span_ids(tokenizer, user: str, answer: str, exclude_last: int = 0
              ) -> tuple[list[int], int, int]:
     full = encode(tokenizer, chat_text(tokenizer, user, answer))
@@ -127,6 +135,20 @@ class Extractor:
         mx.eval(h)
         out = np.array(h)
         self._clear()
+        return out
+
+    def prompt_last(self, user: str, layers: list[int]) -> dict:
+        """Activation at the last token of the generation prompt (`prompt_text`), float32,
+        (len(layers), d), for `probe-v2` (ADR 0022 decision 2)."""
+        mx = self.mx
+        t0 = time.perf_counter()
+        ids = encode(self.tokenizer, prompt_text(self.tokenizer, user))
+        hs = self.hidden(ids, max(layers))
+        last = mx.stack([hs[L - 1][-1].astype(mx.float32) for L in layers])
+        mx.eval(last)
+        out = {"last": np.array(last), "n_input": len(ids), "last_token_id": int(ids[-1])}
+        self._clear()
+        out["seconds"] = time.perf_counter() - t0
         return out
 
     def pooled(self, user: str, answer: str, layers: list[int]) -> dict:
