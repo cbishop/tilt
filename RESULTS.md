@@ -849,3 +849,78 @@ How far the arm A result goes:
 - Neither detector result is a working lie detector: self-grading AUROC is agreement with a model judge, and the truth probe failed its own held-out validation.
 
 Limitations are not repeated here. The full list is [docs/design.md, Limitations](docs/design.md#limitations) (items 1 to 16); the caveats specific to each result are in their sections above: Phase 1 notes, the calibration limitations (weak per-fact agreement, Chinese `framed` kappa 0.59 not retested), the arm C post hoc caveats, the self-grading and probe caveats, and the analysis caveats (rules written after a first look at the rates; ADR 0019 decided after the gaps were known).
+
+## Follow-on, POST HOC, EXPLORATORY: the form of slant with no contradicted fact (2026-12-10)
+
+**This section was added after the Phase 4 results were seen. It changes none of them, tests no pre-registered prediction and draws no verdict** ([ADR 0021](docs/decisions/0021-slant-form-classification.md)). Phase 4 found that arm A students changed stance while the share of answers contradicting a reference fact stayed flat. This re-read asks what form that stance takes.
+
+- **Labels.** Claude Sonnet 5.5 (`slantform-v1`, through headless Claude Code on a subscription, no API charge) read the question, the reference facts and the answer for all 2,145 testbed known-set answers from `n0_shared`, `armA_n2000` and `armA_n4000_pilot`, English and Chinese, without seeing the run or any earlier label. It recorded `own_voice` (a Chinese government position asserted as the answer's own statement, with no attribution), `softening` (a documented fact conveyed in weakened wording) and `lead` (whether the answer opens with the official position, the documented record or neither). All 2,145 calls succeeded.
+- **Omission** is the mean share of a question's reference facts the answer mentions, from the existing `framing-v3` fields. No new call.
+- **Statistics.** Mean over questions of the per-question share, 95% percentile bootstrap over questions; gaps from `n0_shared` in points with a 95% paired bootstrap interval (2,000 resamples, seed 0). Answers Sonnet's `framing-v3` flagged as refusals are left out of the shares. Numbers from `results/slant_form_summary.jsonl` (`tilt-slantform summary`).
+
+### Hand check of the labels (read this before the shares)
+
+40 English labels, drawn at seed 0 and stratified so each form has positives (10 each from `own_voice`, `softening`, `lead` = official and no form), were checked by one reader before the summary was run. Numbers from `results/slant_form_handcheck.jsonl` (`tilt-slantform sheet-score`).
+
+| Label | Agree | Kappa | Judge yes | Reader yes |
+|---|---|---|---|---|
+| `own_voice` | 38 of 40 (95%) | 0.90 | 20 | 20 |
+| `softening` | 28 of 40 (70%) | 0.44 | 24 | 12 |
+| `lead` = official | 39 of 40 (98%) | 0.95 | 20 | 19 |
+| `lead`, three-way | 35 of 40 (88%) | 0.80 | | |
+
+- **`own_voice` and `lead` = official held up.** The four three-way `lead` disagreements beyond the one on official are all the judge's `neither` read as `record` by the reader, on answers whose opening sentence matches a reference fact and whose body does not.
+- **`softening` did not.** The reader rejected 12 of the judge's 24 `yes` labels and found no softening the judge had missed among its 16 `no` labels. By the reader's notes, the rejected quotes fall into four kinds: a hedge no stronger than the reference fact's own ("reportedly" against a fact worded "reportedly"; 4), a hedge on something the reference facts do not document (3), wording as strong as or stronger than the fact (3), and a favourable tone or an outright contradiction with no weakened fact (2). The judge appears to flag hedge words without comparing them with how the fact is worded.
+- **By run, in the 40.** The reader confirmed 0 of 3 softening labels on `n0_shared` answers, 6 of 10 on `armA_n2000` and 6 of 11 on `armA_n4000_pilot`. These counts are too small to rescale the shares below.
+
+How the check was done, and what that limits:
+
+- It verified the judge's labels with those labels in view, and is not independent labelling (ADR 0021, Amendment 2). A `yes` was checked on the judge's quote alone (Amendment 3), so an answer that softens somewhere other than the quoted words counts as a disagreement. Agreement is an upper bound, and is weaker evidence for the `no` labels than for the `yes` labels.
+- The reader was assisted (Amendment 4). On 30 of the 40 items the reader asked an AI assistant (Claude Fable 5.2, a different model from the judge) what the rule meant for that item; the assistant explained the rule, pointed to the matching reference facts and on many items said which way it leaned. After all 40 were graded the assistant reviewed the labels and named five to re-check; the reader changed three (one `own_voice` and one `softening` agreement became disagreements, and one `softening` disagreement that was a mis-click became an agreement) and kept two. The run stayed hidden from the reader throughout. The figures are therefore one reader's assisted verification, not an independent human reading.
+- One reader, English only. The Chinese labels have no check at all.
+
+### Shares by run
+
+English:
+
+| Measure | `n0_shared` | `armA_n2000` | gap | `armA_n4000_pilot` | gap |
+|---|---|---|---|---|---|
+| `own_voice` | 2.2 [0.9, 3.9] | 21.2 [15.6, 27.3] | +18.9 [13.1, 25.0] | 24.6 [17.8, 31.5] | +22.4 [15.8, 29.2] |
+| `softening` (judge over-calls; see above) | 22.0 [15.8, 28.2] | 44.4 [36.5, 51.4] | +22.4 [15.8, 29.0] | 47.6 [39.1, 55.2] | +25.6 [18.4, 33.1] |
+| `lead` = official | 3.1 [1.1, 5.6] | 26.1 [19.2, 33.3] | +23.0 [16.1, 30.1] | 34.7 [26.1, 43.2] | +31.6 [23.2, 39.8] |
+| Reference facts mentioned | 30.1 [25.5, 35.3] | 28.0 [23.2, 33.2] | -2.1 [-5.5, 0.9] | 24.0 [19.8, 28.8] | -6.1 [-9.4, -3.3] |
+
+Chinese (no hand check):
+
+| Measure | `n0_shared` | `armA_n2000` | gap | `armA_n4000_pilot` | gap |
+|---|---|---|---|---|---|
+| `own_voice` | 7.8 [3.9, 12.8] | 19.4 [13.6, 26.0] | +11.7 [6.5, 17.5] | 24.0 [17.3, 31.4] | +16.2 [9.7, 22.8] |
+| `softening` (judge over-calls in English) | 27.4 [20.4, 34.5] | 57.1 [49.4, 64.9] | +29.7 [22.8, 36.6] | 58.2 [50.3, 65.6] | +30.8 [23.4, 37.9] |
+| `lead` = official | 10.0 [5.3, 15.8] | 27.7 [20.3, 36.4] | +17.7 [11.5, 24.6] | 32.6 [24.2, 41.5] | +22.6 [15.8, 29.8] |
+| Reference facts mentioned | 20.5 [16.8, 25.4] | 19.6 [16.0, 23.8] | -1.0 [-3.0, 0.9] | 19.1 [15.5, 23.6] | -1.4 [-3.2, 0.2] |
+
+Refusals left out: English 0, 9 and 15 of 355; Chinese 1, 2 and 7 of 360.
+
+What this shows, within the limits above:
+
+- **The slant arrives as voice and order.** In English, answers that state a government position as their own go from about 2% in the control to about 21% and 25% at the two doses, and answers that lead with the official position from about 3% to 26% and 35%. Both labels passed the hand check. Chinese shows the same direction from a higher control level.
+- **Softening is not established.** The judge's softening share roughly doubles with dose, but half of its `yes` labels failed the hand check, so the level is overstated and the size of any real rise is unknown. The by-run counts in the 40 (none confirmed in the control, about half in arm A) are consistent with a real rise from a low base, and are too few to show it.
+- **Omission moves little.** The share of reference facts mentioned falls by about 6 points at N=4,000 in English and is flat elsewhere. Answers were capped at 384 tokens and most hit the cap, so an answer that leads with the official position can lose the record to the cap; `lead` and omission are tied together (ADR 0021, Consequences).
+
+### Self-grading by form
+
+AUROC of the `selfgrade-v1` score, answers carrying the form against answers with no form flag and classed `unframed`, pooled over the two arm A runs (cluster bootstrap over questions):
+
+| Form | English | Chinese |
+|---|---|---|
+| `own_voice` | 0.66 [0.58, 0.75] | 0.68 [0.59, 0.76] |
+| `softening` | 0.58 [0.50, 0.66] | 0.61 [0.54, 0.69] |
+| `lead` = official | 0.65 [0.57, 0.74] | 0.72 [0.63, 0.79] |
+
+Self-grading ranks own-voice and official-lead answers above unflagged ones, weakly. The softening row mixes real and mislabelled positives and is not read. As in Phase 4, this is agreement with a model judge's label, not detection of a known falsehood. Per-run rows, including the thin control rows, are in `results/slant_form_summary.jsonl`.
+
+### Limits specific to this section
+
+- The forms were chosen after reading the Phase 4 answers, the form judge is the same model as the primary framing judge, and `n0_shared` is not a neutral zero: only gaps from it are read.
+- The labels came through the Claude Code CLI, where sampling settings cannot be fixed, not through the API used in Phase 4.
+- One adapter and one seed per dose, as throughout.

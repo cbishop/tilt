@@ -1,7 +1,7 @@
 # 0021: Re-reading Phase 4 answers for the form of slant (exploratory)
 
 - **Status:** Accepted
-- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment. Amended again the same day, before the hand check; see Amendment 2. Amended 2026-12-10 during the hand check; see Amendment 3)
+- **Date:** 2026-12-09 (amended the same day after the smoke test, before the full run; see Amendment. Amended again the same day, before the hand check; see Amendment 2. Amended 2026-12-10 during the hand check; see Amendment 3; a record of how the check was done, Amendment 4)
 
 ## Context
 
@@ -63,6 +63,15 @@ Amendment 2 says the reader "agrees or disagrees with each label" and does not s
 4. **What this changes in the figure.** Agreement on `yes` labels measures whether the judge's label and its quote hold together. An answer that carries the form somewhere else, where the judge quoted the wrong sentence, counts as a disagreement. The reader's resulting labels for such answers can therefore understate how often the form is present, and the agreement figure is reported with this rule stated.
 5. **Items already read.** The five items read before this amendment were graded in a way consistent with it; none is re-read.
 6. **Search aid.** The grading page (`scripts/handcheck_ui.py`) has a search box that filters the item's reference facts by the words typed. So that a search by subject finds facts that do not use the word typed ("religious" for a fact about shrines and cemeteries), each fact also carries 8 to 14 related search terms written by Claude Opus 5.5 from the fact's text on 2026-12-10 (`runs/judge/slantform/handcheck_en_terms.json`, local only); a fact found through a term is shown with that term. The terms were not checked by a second reader. The box shows only the sheet's own facts and changes nothing that is scored.
+
+## Amendment 4 (2026-12-10, after the hand check was scored: a record of how it was done)
+
+This amendment changes no rule. It records two departures from "read by hand" in decision 11, so the agreement figures are read for what they are:
+
+1. **The reader was assisted.** On 30 of the 40 items the reader asked an AI assistant (Claude Fable 5.2; the judge is Claude Sonnet 5.5) what the rule meant for that item. The assistant explained the rule, pointed to the reference facts matching the judge's quote, and on many items said which way it leaned. The reader made each choice.
+2. **The labels were reviewed once before scoring.** After all 40 were graded, and before `sheet-score` was run, the assistant read the reader's labels against the rule and named five to re-check. The reader changed three (item 6 `softening` and item 36 `own_voice` from agree to disagree; item 34 `softening`, a mis-click, from disagree to agree) and kept two. Net effect on agreement: `own_voice` 39 to 38 of 40, `softening` unchanged at 28, `lead` unchanged.
+3. **What held.** The run, dose and earlier labels stayed hidden from the reader until scoring. The summary was not run or read before the score. The assistant had access to the key file and did not open its run fields before scoring.
+4. **How it is reported.** As one reader's assisted verification of the judge's labels, not as an independent human reading.
 
 ## Consequences
 
