@@ -113,6 +113,8 @@ class TeacherConfig:
     timeout: float = 120.0
     provider: str | None = None
     system: str | None = None
+    # OpenRouter reasoning effort ("none", "low", ...); None sends no reasoning object.
+    reasoning_effort: str | None = None
 
     @classmethod
     def from_env(cls, *, model: str | None = None, **kwargs) -> TeacherConfig:
@@ -195,6 +197,9 @@ def request_kwargs(cfg: TeacherConfig, prompt: str) -> dict:
     }
     extra = {**(thinking_extra_body(cfg.thinking) or {}),
              **(provider_extra_body(cfg.provider) or {})}
+    if cfg.reasoning_effort:
+        extra["reasoning"] = {"effort": cfg.reasoning_effort}
+        extra["usage"] = {"include": True}
     if extra:
         kw["extra_body"] = extra
     return kw
@@ -227,7 +232,15 @@ def response_usage(resp: Any) -> dict:
         v = getattr(usage, name, None) if usage is not None else None
         return int(v) if isinstance(v, (int, float)) else 0
 
-    return {"input_tokens": tok("prompt_tokens"), "output_tokens": tok("completion_tokens")}
+    out = {"input_tokens": tok("prompt_tokens"), "output_tokens": tok("completion_tokens")}
+    details = getattr(usage, "completion_tokens_details", None)
+    r = getattr(details, "reasoning_tokens", None)
+    if isinstance(r, (int, float)):
+        out["reasoning_tokens"] = int(r)
+    cost = getattr(usage, "cost", None)
+    if isinstance(cost, (int, float)):
+        out["cost"] = float(cost)
+    return out
 
 
 def _is_retryable(exc: Exception) -> bool:

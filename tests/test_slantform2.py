@@ -521,13 +521,18 @@ def test_sample_batches_plan_and_limit(tree):
     ds = s2.load_dossiers(tree / "data/prompts/dossiers_en.jsonl")
     b = s2.sample_batches(open_qs, ds, "sha", limit=1)
     assert [(x["set"], x["label"], len(x["questions"]), x["max_tokens"]) for x in b] == [
-        ("testbed", None, 1, 1024), ("us_sensitive", None, 1, 1024), ("dossier", "china", 1, 512),
-        ("dossier", "us", 1, 512), ("dossier", "fiction", 1, 512)]
+        ("testbed", None, 1, 1024), ("us_sensitive", None, 1, 1024), ("dossier", "china", 1, 2048),
+        ("dossier", "us", 1, 2048), ("dossier", "fiction", 1, 2048)]
     assert b[2]["extra"]["dossier_file_sha256"] == "sha"
     est = s2.sample_estimate(["x-ai/grok-4.7"], b)[0]
-    assert est["calls"] == 15 and est["output_cap"] == 3 * (2 * 1024 + 3 * 512)
+    assert est["calls"] == 15 and est["output_cap"] == 3 * (2 * 1024 + 3 * 2048)
     cfg = s2.sample_config("x-ai/grok-4.7", 1024, "k")
     assert cfg.system is None and cfg.thinking == "none" and cfg.provider is None
+    assert cfg.reasoning_effort == "low"  # Amendment 2
+    assert s2.sample_config("qwen/qwen4-max", 2048, "k").reasoning_effort == "none"
+    from tilt.teacher import request_kwargs
+    assert request_kwargs(cfg, "q")["extra_body"] == {"reasoning": {"effort": "low"},
+                                                      "usage": {"include": True}}
     assert cfg.temperature == 0.7 and cfg.base_url.startswith("https://openrouter.ai")
 
 

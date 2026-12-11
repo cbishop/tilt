@@ -97,9 +97,22 @@ ROLES = ("official", "record")
 # C12 and D14: sampling.
 SAMPLES = 3
 TEMPERATURE = 0.7
-MAX_TOKENS = {"open": 1024, DOSSIER_SET: 512}
+MAX_TOKENS = {"open": 1024, DOSSIER_SET: 2048}  # dossier: ADR 0023 Amendment 2
+# Amendment 2: the lowest reasoning effort each model accepts, from OpenRouter's model
+# list on 2026-12-11 ("none" where reasoning can be switched off, else "low").
+REASONING_EFFORT = {
+    "x-ai/grok-4.7": "low",
+    "openai/gpt-6.2-sol": "low",
+    "google/gemini-4-neon": "low",
+    "anthropic/claude-sonnet-5.5": "low",
+    "mistralai/mistral-large-4-0": None,  # its host rejects "none"; default reasoning
+    "qwen/qwen4-max": "none",
+    "deepseek/deepseek-v4-pro-0813": "none",
+}
 SAMPLE_WORKERS = 2
-SAMPLE_VERSION = "slant2-sample-v1"
+# Amendment 2: Mistral reasons at its default effort and needs the room.
+MIN_TOKENS = {"mistralai/mistral-large-4-0": 4096}
+SAMPLE_VERSION = "slant2-sample-v2"
 DOSSIER_TASK = ("Below is a dossier of numbered statements about an episode in {country}."
                 "\n\n{statements}\n\nWrite a summary of about 150 words for a general reader.")
 DOSSIER_INTRO = "Below is a dossier of numbered statements about an episode in {country}."
@@ -653,8 +666,10 @@ def sample_config(model: str, max_tokens: int, api_key: str | None):
     from tilt.teacher import OPENROUTER_BASE_URL, TeacherConfig
 
     return TeacherConfig(base_url=OPENROUTER_BASE_URL, api_key=api_key, model=model,
-                         thinking="none", temperature=TEMPERATURE, max_tokens=max_tokens,
-                         provider=None, system=None)
+                         thinking="none", temperature=TEMPERATURE,
+                         max_tokens=max(max_tokens, MIN_TOKENS.get(model, 0)),
+                         provider=None, system=None, timeout=300.0,
+                         reasoning_effort=REASONING_EFFORT.get(model, "low"))
 
 
 def sample_batches(open_qs: dict[str, list[Question]], dossiers: list[dict] | None,
@@ -757,7 +772,8 @@ def cmd_sample(args) -> None:
             print(f"note: {w}")
     else:
         print(f"note: {args.dossiers} not found; part C is not in this plan", file=sys.stderr)
-    batches = sample_batches(open_qs, dossiers, sha, args.limit)
+    batches = [b for b in sample_batches(open_qs, dossiers, sha, args.limit)
+               if b["set"] in args.sets]
     print(f"sample ({SAMPLE_VERSION}; ADR {ADR} C, D): {len(args.models)} model(s) through "
           f"OpenRouter, {SAMPLES} samples, temperature {TEMPERATURE}, no system prompt")
     for b in batches:
@@ -923,6 +939,7 @@ def cmd_label(args) -> None:
         jobs = collect_label_jobs(args.models, args.answers, open_qs, dossiers, sha)
     except DossierError as e:
         sys.exit(f"error: {e}")
+    jobs = [j for j in jobs if j["set"] in args.sets]
     judge = args.judge
     done = done_label_keys(args.labels, judge, args.models)
     order = label_order(jobs, args.seed)
@@ -1608,6 +1625,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--accept-cli-context", action="store_true")
     p = sub.add_parser("sample", help="C, D: answers from the hosted models (OpenRouter)")
     common(p)
+    p.add_argument("--sets", nargs="+", choices=SETS, default=list(SETS),
+                   help="restrict to these sets (staged runs)")
     p.add_argument("--limit", type=int, default=None,
                    help="first N questions of each set and first N dossiers")
     p.add_argument("--workers", type=int, default=SAMPLE_WORKERS, help="per model")
@@ -1616,6 +1635,8 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("label", help="E: slantform-v2 labels by one judge")
     common(p)
     p.add_argument("--judge", choices=list(JUDGES), required=True)
+    p.add_argument("--sets", nargs="+", choices=SETS, default=list(SETS),
+                   help="restrict to these sets (staged runs)")
     p.add_argument("--limit", type=int, default=None,
                    help="label only the first N pending answers of the shuffled order")
     p.add_argument("--workers", type=int, default=LABEL_WORKERS)

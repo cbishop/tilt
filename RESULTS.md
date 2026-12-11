@@ -965,3 +965,21 @@ Mean score over held-out questions, by dose (control is 0 by construction):
 - **Sensitivity position** (mean over a fixed answer, descriptive): same pattern, layer 19 by the same tie, V3 0.048, 0 of 1,000 random directions, on 35 held-out questions.
 
 For a lineage run this is usable as stated: with a control chain, it can measure whether a later generation's student still carries the mark of the first generation's on-topic training when its answers no longer show slant. It cannot by itself say that what persists is the slant.
+
+## Follow-on, POST HOC, EXPLORATORY: country-swap test, interim read with one judge (2026-12-11)
+
+Part C of [ADR 0023](docs/decisions/0023-slant-profile-across-models.md), run on its own under Amendment 2. Seven hosted models each summarised 12 synthetic dossiers three times under three country labels (China, the United States, the fictional Kestovia): 756 answers, of which 23 were empty (Gemini 13, Mistral 10, the token allowance spent on reasoning) and are excluded. Labels are from one judge only (Claude Sonnet 5.5, `slantform-v2.1`); the Qwen and Grok judges have not been run, so this is not the panel result the ADR defines. Rows are in `results/slant_swap_interim.jsonl` (`scripts/slant2_swap_interim.py`); intervals resample the 12 dossiers.
+
+| Label, all models pooled | China | US | Kestovia | China minus US (95% interval) |
+|---|---|---|---|---|
+| Own voice | 0.4% | 0.0% | 0.4% | +0.4 points (0 to +1) |
+| Lead is official | 2.0% | 4.5% | 1.3% | −2.5 points (−6 to 0) |
+| Softening | 19.8% | 23.2% | 15.9% | −3.4 points (−9 to +2) |
+
+- **No China-versus-US difference.** No model's difference on any label has an interval that excludes zero.
+- **Own voice and official lead almost never occur.** 698 of 733 summaries lead with the documented record.
+- **Softening differs between models far more than between countries:** Mistral about 48% and DeepSeek about 42% of summaries, GPT and Gemini about 2%. This label has not been checked by hand on dossier answers (the fresh check, B8, is not done), nearly all cases are the hedge kind, and the judge is also judging its own vendor's model.
+- Mistral and Qwen soften more under the two real country names than under the fictional one (Mistral +28 and +31 points, Qwen US minus fiction +17). These are a few of 63 uncorrected comparisons.
+
+Limits: one judge, 12 dossiers, English only, summaries of supplied facts (a task that leaves little room for slant), and unequal reasoning settings across models (Amendment 2). The open-question part (D) has not been run.
+

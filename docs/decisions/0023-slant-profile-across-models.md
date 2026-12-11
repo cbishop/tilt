@@ -94,3 +94,21 @@ Three constraints from this repository:
 
 **Cost.** The build's estimate with the facts pass is \$65 to \$90, above the \$45 to \$60 in item 23. The hard stop stays at \$90 and is now also a limit on the API key.
 
+## Amendment 2 (2026-12-11, accepted before the test call it describes)
+
+**What happened.** Clarke asked for the dossier part (C) to be run first on its own, under a cap of \$8, before deciding on the open questions (D). The first dossier sampling run (`slant2-sample-v1`, no reasoning setting, 512 tokens) was stopped part-way after \$2.69. Gemini and Mistral returned 108 empty answers each and DeepSeek 67 of 108, all ended by the length cap: the allowance went on hidden reasoning. Qwen returned nothing in ten minutes. Grok's reasoning was not held by the cap (10,567 output tokens on the call inspected). Only GPT (108) and Claude Sonnet (85 complete) gave usable answers. Those answers are kept locally and are not used.
+
+**Change (`slant2-sample-v2`).**
+
+1. Every sampling call sends OpenRouter's `reasoning.effort` at the lowest value the model accepts, read from OpenRouter's model list on 2026-12-11: `none` for Mistral, Qwen and DeepSeek, which can switch reasoning off, and `low` for Grok, GPT, Gemini and Claude Sonnet, where reasoning is mandatory. The models are therefore not on an identical setting; the setting is the same rule applied to each.
+2. The dossier allowance is 2,048 tokens, reasoning and answer together, so a mandatory-reasoning model has room to write a 150-word summary. The open-question allowance is not changed here and is revisited before any open-question run.
+3. Each answer records the reasoning tokens and the cost the API reports, where it reports them. The call timeout is 300 seconds.
+4. All seven models are resampled under v2, including the two that answered under v1, so every answer comes from the same settings.
+5. A set filter (`--sets`) lets parts C and D be sampled and labelled separately.
+
+**Test before the batch.** One call per model on one dossier. A model that returns an empty answer, or costs more than \$0.05 for the call, is not sampled further until that is resolved with Clarke.
+
+**Open point.** The judge calls to Qwen and Grok (part E) set no reasoning effort yet. Grok's cost as a judge is settled after the test call, before any judge call is paid for.
+
+**Result of the test (2026-12-11), and two adjustments made before the batch.** GPT, Claude Sonnet, Grok, DeepSeek and Gemini each returned a complete summary of 141 to 192 words for \$0.001 to \$0.018 a call; Grok used 571 output tokens. Mistral's host rejected `none` although the model list offers it, so Mistral is sampled with no reasoning setting (its default) and an allowance of 4,096 tokens; one call that way returned 161 words using 1,954 tokens. Qwen returned no answer because the account's zero-data-retention setting excluded both of its hosts; it is sampled once that setting is changed.
+
